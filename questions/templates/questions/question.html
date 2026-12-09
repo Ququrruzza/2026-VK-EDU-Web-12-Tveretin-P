@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load static %}
 
 {% block title %}{{ question.title }}{% endblock %}
 
@@ -22,13 +23,15 @@
 </div>
 
 <hr>
-<h4 class="mb-3">{{ question.answers_count }} Answers</h4>
+<h4 class="mb-3"><span id="answers-count">{{ question.answers_count }}</span> Answers</h4>
 
+<div id="answers" data-page="{{ page.number }}" data-channel="{{ question.realtime_channel }}" data-centrifugo-url="{{ centrifugo.url }}" data-centrifugo-token="{{ centrifugo.token }}">
 {% for answer in page %}
 {% include "questions/answer_card.html" %}
 {% empty %}
-<p class="text-muted">No answers yet. Be the first!</p>
+<p class="text-muted" id="no-answers">No answers yet. Be the first!</p>
 {% endfor %}
+</div>
 
 {% include "core/paginator.html" %}
 
@@ -47,4 +50,9 @@
 </div>
 <p class="mt-2"><a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">Log in</a> to answer this question.</p>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'questions/js/centrifuge.js' %}"></script>
+<script src="{% static 'questions/js/question.js' %}"></script>
 {% endblock %}

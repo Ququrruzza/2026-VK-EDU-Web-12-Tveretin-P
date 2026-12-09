@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import JsonResponse
@@ -6,7 +7,8 @@ from django.views.decorators.http import require_POST
 from django.views.generic import FormView
 
 from core.utils import paginate
-from .forms import AnswerForm, AnswerLikeForm, CorrectAnswerForm, QuestionForm, QuestionLikeForm
+from .centrifugo import connection_token
+from .forms import AnswerForm, AnswerLikeForm, CorrectAnswerForm, QuestionForm, QuestionLikeForm, SearchForm
 from .models import ANSWERS_PER_PAGE, Answer, Question, Tag
 
 
@@ -32,7 +34,8 @@ def tag(request, tag_name):
 def question_context(request, question_id, form):
     question = get_object_or_404(Question.objects.with_related(request.user), id=question_id)
     page = paginate(Answer.objects.for_question(question, request.user), request, per_page=ANSWERS_PER_PAGE)
-    return {"question": question, "page": page, "form": form}
+    centrifugo = {"url": settings.CENTRIFUGO_WS_URL, "token": connection_token(request.user)}
+    return {"question": question, "page": page, "form": form, "centrifugo": centrifugo}
 
 
 def question(request, question_id):
@@ -52,6 +55,17 @@ class AnswerCreateView(LoginRequiredMixin, FormView):
     def form_valid(self, form):
         question = get_object_or_404(Question, id=self.kwargs["question_id"])
         return redirect(form.save(self.request.user, question))
+
+
+def answer_card(request, answer_id):
+    answer = get_object_or_404(Answer.objects.select_related("author__profile", "question"), id=answer_id)
+    return render(request, "questions/answer_card.html", {"answer": answer, "question": answer.question})
+
+
+def search(request):
+    form = SearchForm(request.GET)
+    questions = Question.objects.search(form.cleaned_data["q"]) if form.is_valid() else []
+    return JsonResponse({"results": [{"title": question.title, "url": question.get_absolute_url()} for question in questions]})
 
 
 @login_required

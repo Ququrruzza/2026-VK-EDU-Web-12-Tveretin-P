@@ -1,9 +1,14 @@
 import os
 import uuid
+from collections import Counter
+from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.db import models
-from django.db.models import Count
+from django.db.models import Sum
+from django.utils import timezone
+
+from questions.models import Answer, Question
 
 AVATAR_COLORS = ["#0d6efd", "#198754", "#dc3545", "#6f42c1", "#fd7e14", "#20c997"]
 
@@ -16,7 +21,15 @@ def avatar_upload_to(instance, filename):
 
 class ProfileManager(models.Manager):
     def best(self):
-        return self.select_related("user").annotate(answers_total=Count("user__answers")).order_by("-answers_total")[:10]
+        since = timezone.now() - timedelta(weeks=1)
+        scores = Counter()
+        for model in (Question, Answer):
+            rows = model.objects.filter(created_at__gte=since).values("author").annotate(total=Sum("rating"))
+            for row in rows:
+                scores[row["author"]] += row["total"]
+        user_ids = [user_id for user_id, _ in scores.most_common(10)]
+        profiles = {profile.user_id: profile for profile in self.select_related("user").filter(user_id__in=user_ids)}
+        return [profiles[user_id] for user_id in user_ids if user_id in profiles]
 
 
 class Profile(models.Model):

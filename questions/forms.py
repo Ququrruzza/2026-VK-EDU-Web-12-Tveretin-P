@@ -8,6 +8,7 @@ from django.db.models import F
 from core.forms import BootstrapFormMixin
 
 from .models import LIKE_CHOICES, Answer, AnswerLike, Question, QuestionLike, Tag
+from .tasks import notify_question_author, publish_answer
 
 MAX_TAGS = 3
 TAG_PATTERN = re.compile(r"^[\w-]+$")
@@ -50,6 +51,10 @@ class QuestionForm(BootstrapFormMixin, forms.ModelForm):
         return question
 
 
+class SearchForm(forms.Form):
+    q = forms.CharField(max_length=100)
+
+
 class AnswerForm(BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Answer
@@ -64,6 +69,8 @@ class AnswerForm(BootstrapFormMixin, forms.ModelForm):
         answer.question = question
         answer.save()
         Question.objects.filter(id=question.id).update(answers_count=F("answers_count") + 1)
+        transaction.on_commit(lambda: notify_question_author.delay(answer.id))
+        transaction.on_commit(lambda: publish_answer.delay(answer.id))
         return answer
 
 
