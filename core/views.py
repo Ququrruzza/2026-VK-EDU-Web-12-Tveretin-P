@@ -1,6 +1,6 @@
 from django.contrib import auth
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from .forms import LoginForm, ProfileForm, SignupForm
 from .models import Profile
@@ -30,7 +30,7 @@ def signup(request):
 
 @login_required
 def profile(request):
-    user_profile, _ = Profile.objects.get_or_create(user=request.user)
+    user_profile = get_object_or_404(Profile, user=request.user)
     form = ProfileForm(request.POST or None, request.FILES or None, instance=user_profile)
     if request.method == "POST" and form.is_valid():
         form.save()

@@ -46,6 +46,7 @@ python manage.py fill_db [ratio] : Добавляет пользователей
 - `/hot/` - популярные вопросы
 - `/tag/<tag_name>/` - вопросы по тегу
 - `/question/<question_id>/` - вопрос с ответами
+- `/question/<question_id>/answer/` - добавление ответа (POST, форма на странице вопроса)
 - `/ask/` - задать вопрос
 - `/login/` - вход
 - `/signup/` - регистрация
@@ -79,7 +80,6 @@ AJAX (POST, ответ в JSON):
 │   │   ├── 0001_initial.py
 │   │   ├── 0002_avatar_upload_to.py
 │   │   └── __init__.py
-│   ├── mock_data.py
 │   ├── models.py
 │   ├── static
 │   │   └── core
@@ -140,5 +140,5 @@ AJAX (POST, ответ в JSON):
 │   └── views.py
 └── requirements.txt
 
-20 directories, 59 files
+20 directories, 58 files
 ```

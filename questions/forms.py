@@ -1,3 +1,5 @@
+import re
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -8,10 +10,11 @@ from core.forms import BootstrapFormMixin
 from .models import LIKE_CHOICES, Answer, AnswerLike, Question, QuestionLike, Tag
 
 MAX_TAGS = 3
+TAG_PATTERN = re.compile(r"^[\w-]+$")
 
 
 class QuestionForm(BootstrapFormMixin, forms.ModelForm):
-    tags = forms.CharField(label="Tags", max_length=150, help_text="Up to 3 tags separated by commas.")
+    tags = forms.CharField(label="Tags", max_length=150, help_text="Up to 3 tags separated by commas. Letters, digits, - and _ only.")
 
     class Meta:
         model = Question
@@ -32,6 +35,8 @@ class QuestionForm(BootstrapFormMixin, forms.ModelForm):
             raise ValidationError(f"Можно указать не больше {MAX_TAGS} тегов.")
         if any(len(name) > 50 for name in tags):
             raise ValidationError("Тег не может быть длиннее 50 символов.")
+        if not all(TAG_PATTERN.match(name) for name in tags):
+            raise ValidationError("Тег может содержать только буквы, цифры, дефис и подчёркивание.")
         return tags
 
     @transaction.atomic

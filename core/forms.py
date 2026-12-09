@@ -4,6 +4,7 @@ from django.contrib.auth import password_validation
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
+from django.db import transaction
 
 from .models import Profile
 
@@ -56,7 +57,7 @@ class SignupForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"]
-        if User.objects.filter(email=email).exists():
+        if User.objects.filter(email__iexact=email).exists():
             raise ValidationError("Пользователь с таким email уже зарегистрирован.")
         return email
 
@@ -76,6 +77,7 @@ class SignupForm(BootstrapFormMixin, forms.ModelForm):
                 self.add_error("password", error)
         return cleaned_data
 
+    @transaction.atomic
     def save(self):
         user = super().save(commit=False)
         user.set_password(self.cleaned_data["password"])
@@ -104,7 +106,7 @@ class ProfileForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"]
-        if User.objects.filter(email=email).exclude(id=self.instance.user_id).exists():
+        if User.objects.filter(email__iexact=email).exclude(id=self.instance.user_id).exists():
             raise ValidationError("Пользователь с таким email уже зарегистрирован.")
         return email
 

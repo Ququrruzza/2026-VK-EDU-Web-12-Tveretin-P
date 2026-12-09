@@ -67,6 +67,13 @@
 }
 
 
+.form-narrow {
+  max-width: 500px;
+}
+.form-wide {
+  max-width: 600px;
+}
+
 .card-text,
 .question-title {
   overflow-wrap: anywhere;
