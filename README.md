@@ -11,19 +11,43 @@
 ## ДЗ 4 - авторизация и формы
 Вход, выход, регистрация и редактирование профиля с загрузкой аватарки. Формы добавления вопроса и ответа. Лайки/дизлайки и отметка правильного ответа работают через AJAX
 
+## ДЗ 5 - дополнительные функции
+- Redis: кэш Django (DB 0), брокер Celery (DB 1), расписание celerybeat через redbeat и результаты задач (DB 2)
+- Правая колонка (популярные теги за 3 месяца, лучшие пользователи за неделю) берётся из кэша. Кэш пересчитывают две периодические Celery-задачи, расписание в CELERY_BEAT_SCHEDULE в settings.py. Если кэша нет, данные берутся из БД и кладутся в кэш
+- Автору вопроса приходит письмо о новом ответе (Celery-задача, SMTP-сервер maildev)
+- Новые ответы появляются на странице вопроса без перезагрузки через Centrifugo. Публикация в Centrifugo идёт из Celery-задачи
+- Поиск в шапке: полнотекстовый поиск PostgreSQL по заголовку и тексту вопроса (GIN-индекс по сохранённому tsvector), подсказки появляются по мере ввода с debounce 300 мс
+
 ### Как запустить
 Сначала создайте файлы с переменными окружения из примера:
 ```
 cp .env.example .env.local
 cp .env.example .env.docker
 ```
-В .env.docker поменяйте DB_HOST=localhost на DB_HOST=db
+В .env.docker поменяйте хосты сервисов на имена контейнеров:
+```
+DB_HOST=db
+REDIS_HOST=redis
+EMAIL_HOST=maildev
+CENTRIFUGO_API_URL=http://centrifugo:8000/api
+```
+В обоих файлах задайте одинаковые SECRET_KEY, CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY и CENTRIFUGO_HTTP_API_KEY. Сгенерировать значение можно так:
+```
+python -c "import secrets; print(secrets.token_urlsafe(50))"
+```
 
 Через Docker:
 ```bash
 docker compose up --build -d
 docker compose exec web python manage.py fill_db 10000
 docker compose exec web python manage.py createsuperuser
+```
+
+Поднимаются сервисы: web (Django), db (PostgreSQL), redis, celery (worker), celerybeat, centrifugo, maildev
+
+После изменения Python-кода перезапустите воркер, он не подхватывает изменения сам:
+```bash
+docker compose restart celery celerybeat
 ```
 
 Локально:
@@ -35,9 +59,15 @@ python manage.py migrate
 python manage.py fill_db 100
 python manage.py createsuperuser
 python manage.py runserver
+celery -A application worker -l info    (на Windows: celery -A application worker -l info --pool=solo)
+celery -A application beat -l info
 ```
+Для локального запуска нужны PostgreSQL, Redis, Centrifugo и maildev, адреса берутся из .env.local
 
-Сайт будет на http://127.0.0.1:8000/ , админка на http://127.0.0.1:8000/admin/
+Адреса:
+- http://127.0.0.1:8000/ - сайт, http://127.0.0.1:8000/admin/ - админка
+- http://127.0.0.1:1080/ - maildev, здесь видны отправленные письма
+- ws://localhost:8001/connection/websocket - Centrifugo
 
 python manage.py fill_db [ratio] : Добавляет пользователей - ratio, тегов - ratio, вопросов - ratio * 10, ответов - ratio * 100, оценок - ratio * 200. Пароль у всех созданных пользователей - password
 
@@ -59,6 +89,10 @@ AJAX (POST, ответ в JSON):
 - `/answer/like/` - лайк/дизлайк ответа, параметры answer, value
 - `/answer/correct/` - отметить правильный ответ (только автор вопроса), параметры question, answer
 
+AJAX (GET):
+- `/search/?q=...` - поисковые подсказки, ответ в JSON
+- `/answer/<answer_id>/card/` - HTML карточки ответа, её подгружает страница вопроса при получении сообщения от Centrifugo
+
 ### Структура
 ```
 .
@@ -67,9 +101,12 @@ AJAX (POST, ответ в JSON):
 ├── application
 │   ├── __init__.py
 │   ├── asgi.py
+│   ├── celery.py
 │   ├── settings.py
 │   ├── urls.py
 │   └── wsgi.py
+├── centrifugo
+│   └── config.json
 ├── core
 │   ├── __init__.py
 │   ├── admin.py
@@ -92,6 +129,7 @@ AJAX (POST, ответ в JSON):
 │   │       └── js
 │   │           ├── bootstrap.js
 │   │           └── main.js
+│   ├── tasks.py
 │   ├── templates
 │   │   └── core
 │   │       ├── avatar.html
@@ -113,6 +151,7 @@ AJAX (POST, ответ в JSON):
 │   ├── __init__.py
 │   ├── admin.py
 │   ├── apps.py
+│   ├── centrifugo.py
 │   ├── forms.py
 │   ├── management
 │   │   ├── __init__.py
@@ -121,10 +160,15 @@ AJAX (POST, ответ в JSON):
 │   │       └── fill_db.py
 │   ├── migrations
 │   │   ├── 0001_initial.py
+│   │   ├── 0002_question_search_vector_question_question_search_idx.py
 │   │   └── __init__.py
 │   ├── models.py
 │   ├── static
 │   │   └── questions
+│   │       └── js
+│   │           ├── centrifuge.js
+│   │           └── question.js
+│   ├── tasks.py
 │   ├── templates
 │   │   └── questions
 │   │       ├── answer_card.html
@@ -140,5 +184,5 @@ AJAX (POST, ответ в JSON):
 │   └── views.py
 └── requirements.txt
 
-20 directories, 58 files
+22 directories, 66 files
 ```

@@ -13,6 +13,35 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  maildev:
+    image: maildev/maildev
+    ports:
+      - "1080:1080"
+    networks:
+      - backend
+
+  centrifugo:
+    image: centrifugo/centrifugo:v6
+    command: centrifugo --config=/centrifugo/config.json
+    ports:
+      - "8001:8000"
+    env_file:
+      - .env.docker
+    volumes:
+      - ./centrifugo/config.json:/centrifugo/config.json
+    networks:
+      - backend
+
   web:
     build: .
     command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
@@ -25,6 +54,40 @@ services:
       - media:/app/media
     depends_on:
       db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+
+  celery:
+    build: .
+    command: celery -A application worker -l info
+    env_file:
+      - .env.docker
+    volumes:
+      - .:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      maildev:
+        condition: service_started
+      centrifugo:
+        condition: service_started
+    networks:
+      - backend
+
+  celerybeat:
+    build: .
+    command: celery -A application beat -l info
+    env_file:
+      - .env.docker
+    volumes:
+      - .:/app
+    depends_on:
+      redis:
         condition: service_healthy
     networks:
       - backend

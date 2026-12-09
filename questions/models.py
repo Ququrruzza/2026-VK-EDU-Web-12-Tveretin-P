@@ -1,6 +1,11 @@
+import re
+from datetime import timedelta
+
 from django.contrib.auth.models import User
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector, SearchVectorField
 from django.db import models
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count, F, OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
 
@@ -9,7 +14,9 @@ ANSWERS_PER_PAGE = 5
 
 class TagManager(models.Manager):
     def popular(self):
-        return self.annotate(questions_total=Count("questions")).order_by("-questions_total")[:10]
+        since = timezone.now() - timedelta(days=90)
+        tags = self.filter(questions__created_at__gte=since).annotate(questions_total=Count("questions"))
+        return tags.order_by("-questions_total")[:10]
 
 
 class Tag(models.Model):
@@ -47,6 +54,14 @@ class QuestionManager(models.Manager):
     def by_tag(self, tag, user=None):
         return self.new(user).filter(tags=tag)
 
+    def search(self, text):
+        words = re.findall(r"[^\W_]+", text)
+        if not words:
+            return self.none()
+        query = SearchQuery(" & ".join(f"{word}:*" for word in words), search_type="raw", config="russian")
+        rank = SearchRank(F("search_vector"), query)
+        return self.filter(search_vector=query).annotate(rank=rank).order_by("-rank")[:10]
+
 
 class Question(models.Model):
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name="questions", verbose_name="автор")
@@ -56,18 +71,28 @@ class Question(models.Model):
     created_at = models.DateTimeField("дата создания", default=timezone.now, db_index=True)
     rating = models.IntegerField("рейтинг", default=0, db_index=True)
     answers_count = models.PositiveIntegerField("количество ответов", default=0)
+    search_vector = models.GeneratedField(
+        expression=SearchVector("title", "text", config="russian"),
+        output_field=SearchVectorField(),
+        db_persist=True,
+        verbose_name="поисковый вектор",
+    )
 
     objects = QuestionManager()
 
     class Meta:
         verbose_name = "вопрос"
         verbose_name_plural = "вопросы"
+        indexes = [GinIndex(fields=["search_vector"], name="question_search_idx")]
 
     def __str__(self):
         return self.title
 
     def get_absolute_url(self):
         return reverse("question", args=[self.id])
+
+    def realtime_channel(self):
+        return f"question:{self.id}"
 
 
 class AnswerManager(models.Manager):
